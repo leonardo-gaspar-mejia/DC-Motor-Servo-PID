@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QVBoxLayout,
     QWidget,
+    QTabWidget,
 )
 
 from .serial_manager import ConnectionState, SerialManager
@@ -176,6 +177,7 @@ class MainWindow(QMainWindow):
         self._time_data: deque[float] = deque(maxlen=GRAPH_BUFFER_SIZE)
         self._reference_data: deque[float] = deque(maxlen=GRAPH_BUFFER_SIZE)
         self._position_data: deque[float] = deque(maxlen=GRAPH_BUFFER_SIZE)
+        self._control_data: deque[float] = deque(maxlen=GRAPH_BUFFER_SIZE)
         self._graph_dirty = False
         self._metric_labels: dict[str, QLabel] = {}
 
@@ -450,7 +452,66 @@ class MainWindow(QMainWindow):
             pen=pg.mkPen(color="#4CC38A", width=2.2),
             name="Posición actual",
         )
-        graph_layout.addWidget(self.plot_widget, 1)
+        # Pestañas para organizar las dos gráficas.
+        self.graph_tabs = QTabWidget()
+
+        # Primera gráfica: referencia y posición.
+        self.graph_tabs.addTab(
+            self.plot_widget,
+            "Referencia y posición"
+        )
+
+        # Segunda gráfica: salida y señal de control.
+        self.control_graph_widget = pg.GraphicsLayoutWidget()
+        self.control_graph_widget.setBackground("#18232E")
+
+        # Gráfica superior: yk.
+        self.yk_plot = self.control_graph_widget.addPlot(
+            row=0, col=0
+        )
+
+        self.yk_plot.setLabel(
+            "left", "y_k (°)", color="#4CC38A"
+        )
+        self.yk_plot.setLabel(
+            "bottom", "Tiempo (s)", color="#A9BAC8"
+        )
+        self.yk_plot.showGrid(x=True, y=True, alpha=0.22)
+
+        self.yk_curve = self.yk_plot.plot(
+            pen=pg.mkPen(color="#4CC38A", width=2.2),
+            name="y_k"
+        )
+
+        # Gráfica inferior: uk.
+        self.uk_plot = self.control_graph_widget.addPlot(
+            row=1, col=0
+        )
+
+        # Ambas gráficas comparten el mismo eje X.
+        self.uk_plot.setXLink(self.yk_plot)
+
+        self.uk_plot.setLabel(
+            "left", "u_k (PWM)", color="#F0B44D"
+        )
+        self.uk_plot.setLabel(
+            "bottom", "Tiempo (s)", color="#A9BAC8"
+        )
+        self.uk_plot.showGrid(x=True, y=True, alpha=0.22)
+
+        self.uk_curve = self.uk_plot.plot(
+            pen=pg.mkPen(color="#F0B44D", width=2.2),
+            name="u_k"
+        )
+
+        self.control_graph_widget.setMinimumHeight(300)
+
+        self.graph_tabs.addTab(
+            self.control_graph_widget,
+            "Control y salida"
+        )
+
+        graph_layout.addWidget(self.graph_tabs, 1)
 
         layout.addWidget(graph_card, 1)
         return panel
@@ -697,9 +758,8 @@ class MainWindow(QMainWindow):
                     "Esperando confirmación del microcontrolador"
                 )
 
-    def _on_telemetry(
-        self, elapsed_s: float, reference_deg: float, position_deg: float
-    ) -> None:
+    def _on_telemetry(self, elapsed_s: float, reference_deg: float, position_deg: float, control_output: float,) -> None:
+        
         # Si el reloj del microcontrolador vuelve a cero, comienza un nuevo registro.
         if self._time_data and elapsed_s < self._time_data[-1]:
             self._clear_graph()
@@ -707,26 +767,26 @@ class MainWindow(QMainWindow):
         self._time_data.append(elapsed_s)
         self._reference_data.append(reference_deg)
         self._position_data.append(position_deg)
+        self._control_data.append(control_output)
+
         self._metric_labels["position"].setText(f"{position_deg:.2f}")
         self._metric_labels["reference"].setText(f"{reference_deg:.2f}")
+
         self._graph_dirty = True
         self._telemetry_received_once = True
         self.telemetry_status.setText("Telemetría activa")
         self._telemetry_timer.start(TELEMETRY_TIMEOUT_MS)
-
         # No sobrescribimos state_detail en cada muestra: así permanece visible
         # el último objetivo o la explicación del estado actual.
 
     def _refresh_plot(self) -> None:
         if not self._graph_dirty:
             return
-        self.reference_curve.setData(
-            list(self._time_data), list(self._reference_data)
-        )
-        self.position_curve.setData(
-            list(self._time_data), list(self._position_data)
-        )
+        self.reference_curve.setData(list(self._time_data), list(self._reference_data))
+        self.position_curve.setData(list(self._time_data), list(self._position_data))
         self._graph_dirty = False
+        self.yk_curve.setData(list(self._time_data), list(self._position_data))
+        self.uk_curve.setData(list(self._time_data), list(self._control_data))
 
     def _on_telemetry_timeout(self) -> None:
         if self.serial.is_connected:
@@ -805,6 +865,9 @@ class MainWindow(QMainWindow):
         self._position_data.clear()
         self.reference_curve.clear()
         self.position_curve.clear()
+        self._control_data.clear()
+        self.yk_curve.clear()
+        self.uk_curve.clear()
         self._graph_dirty = False
 
     @staticmethod

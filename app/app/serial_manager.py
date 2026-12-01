@@ -17,7 +17,7 @@ class ConnectionState(Enum):
 class SerialManager(QObject):
     connection_changed = Signal(object)
     status_message = Signal(str)
-    telemetry_received = Signal(float, float, float)
+    telemetry_received = Signal(float, float, float, float)
     state_received = Signal(str)
     error_occurred = Signal(str)
     request_rejected = Signal(str)
@@ -217,32 +217,46 @@ class SerialManager(QObject):
         # ----------------------------------
         # 1. TELEMETRÍA
         # ----------------------------------
-        if command == "DATA" and len(fields) >= 4:
+        if command == "DATA":
+            if len(fields) != 6:
+                self.status_message.emit(
+                    f"Trama DATA ignorada: se esperaban 5 valores "
+                    f"y llegaron {len(fields) - 1}."
+                )
+                return
 
             try:
                 elapsed_s = float(fields[1])
                 reference_deg = float(fields[2])
                 position_deg = float(fields[3])
+                control_output = float(fields[4])
+                error_deg = float(fields[5])
 
             except ValueError:
                 self.status_message.emit(
-                    f"Trama DATA inválida: {line}"
+                    f"Trama DATA ignorada por formato inválido: {line}"
                 )
                 return
 
-            if not all(
-                math.isfinite(value)
-                for value in (elapsed_s, reference_deg, position_deg)
-            ):
+            values = (
+                elapsed_s,
+                reference_deg,
+                position_deg,
+                control_output,
+                error_deg,
+            )
+
+            if not all(math.isfinite(value) for value in values):
                 self.status_message.emit(
-                    f"Trama DATA contiene valores no finitos: {line}"
+                    f"Trama DATA ignorada por contener valores no finitos: {line}"
                 )
                 return
 
             self.telemetry_received.emit(
                 elapsed_s,
                 reference_deg,
-                position_deg
+                position_deg,
+                control_output,
             )
             return
 
