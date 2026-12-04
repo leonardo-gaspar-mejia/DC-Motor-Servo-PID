@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # DC Motor Servo PID
 
 Sistema de control de posición de un motor DC mediante un ESP32, utilizando un controlador PID digital y un encoder incremental en cuadratura. El proyecto integra firmware para el control del motor y una aplicación de escritorio para supervisar y enviar comandos desde una computadora.

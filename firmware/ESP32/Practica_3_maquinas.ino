@@ -36,7 +36,7 @@ float Kp = 6.5f;
 float Ki = 6.5f;
 float Kd = 0.28f;
 
-constexpr int PWM_MINIMO_CORRECCION = 45;
+constexpr int PWM_MINIMO_CORRECCION = 25;
 
 // 4. CONFIGURACION DE COMUNICACION
 
